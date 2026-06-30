@@ -1,0 +1,34 @@
+// ================================================================
+// Failed Sign-In Detection — Brute Force / Credential Stuffing
+// Detects accounts with >10 failed logins in a 1-hour window.
+// Source: SigninLogs (Entra ID / Azure AD)
+// ================================================================
+
+SigninLogs
+| where TimeGenerated > ago(1h)
+| where ResultType != "0"  // 0 = success
+| summarize
+    FailedAttempts = count(),
+    DistinctIPs    = dcount(IPAddress),
+    IPList         = make_set(IPAddress),
+    AppList        = make_set(AppDisplayName),
+    FirstAttempt   = min(TimeGenerated),
+    LastAttempt    = max(TimeGenerated)
+    by UserPrincipalName, ResultType, ResultDescription
+| where FailedAttempts > 10
+| extend RiskLevel = case(
+    FailedAttempts > 50, "Critical",
+    FailedAttempts > 25, "High",
+    "Medium"
+)
+| project
+    UserPrincipalName,
+    FailedAttempts,
+    DistinctIPs,
+    IPList,
+    AppList,
+    RiskLevel,
+    ResultDescription,
+    FirstAttempt,
+    LastAttempt
+| order by FailedAttempts desc

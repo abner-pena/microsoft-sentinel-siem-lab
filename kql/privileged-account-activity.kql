@@ -1,0 +1,48 @@
+// ================================================================
+// Privileged Account Activity Monitor
+// Tracks all sign-ins and actions by accounts with admin roles.
+// Useful for detecting privilege abuse or compromised admin accounts.
+// Source: SigninLogs + AuditLogs
+// ================================================================
+
+// Part 1: Admin sign-ins
+let AdminSignIns =
+SigninLogs
+| where TimeGenerated > ago(24h)
+| where ResultType == "0"
+| mv-expand ParsedFields = parse_json(MfaDetail)
+| extend
+    MFAUsed    = tostring(ParsedFields.authMethod),
+    RoleName   = tostring(UserType)
+| where UserType == "Member"
+| join kind=inner (
+    AuditLogs
+    | where TimeGenerated > ago(24h)
+    | where Category == "RoleManagement"
+    | extend
+        Actor   = tostring(InitiatedBy.user.userPrincipalName),
+        Action  = OperationName,
+        Target  = tostring(TargetResources[0].userPrincipalName)
+    | project Actor, Action, Target, TimeGenerated
+) on $left.UserPrincipalName == $right.Actor
+| project
+    TimeGenerated,
+    UserPrincipalName,
+    IPAddress,
+    Location,
+    MFAUsed,
+    Action,
+    Target;
+
+AdminSignIns
+
+// Part 2: Standalone — sign-ins without MFA from admin accounts
+// Use separately:
+// SigninLogs
+// | where TimeGenerated > ago(24h)
+// | where AuthenticationRequirement == "singleFactorAuthentication"
+// | join kind=inner (
+//     IdentityInfo
+//     | where AssignedRoles has "Admin"
+// ) on $left.UserPrincipalName == $right.AccountUPN
+// | project TimeGenerated, UserPrincipalName, IPAddress, AppDisplayName, AuthenticationRequirement

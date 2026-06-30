@@ -1,0 +1,34 @@
+// ================================================================
+// Impossible Travel Detection
+// Flags sign-ins from two different countries within 1 hour
+// for the same user — indicates stolen credentials or VPN abuse.
+// Source: SigninLogs (Entra ID)
+// ================================================================
+
+let timeWindow = 1h;
+
+SigninLogs
+| where TimeGenerated > ago(7d)
+| where ResultType == "0"  // Successful sign-ins only
+| where isnotempty(LocationDetails)
+| extend Country = tostring(LocationDetails.countryOrRegion)
+| where isnotempty(Country)
+| summarize
+    Countries    = make_set(Country),
+    IPs          = make_set(IPAddress),
+    SignInTimes  = make_list(TimeGenerated),
+    SignInCount  = count()
+    by UserPrincipalName, bin(TimeGenerated, timeWindow)
+| where array_length(Countries) > 1
+| extend
+    CountryCount = array_length(Countries),
+    IPCount      = array_length(IPs)
+| project
+    TimeGenerated,
+    UserPrincipalName,
+    Countries,
+    IPs,
+    CountryCount,
+    IPCount,
+    SignInCount
+| order by CountryCount desc

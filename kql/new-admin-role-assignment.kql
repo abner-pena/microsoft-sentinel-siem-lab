@@ -1,0 +1,32 @@
+// ================================================================
+// New Admin Role Assignment Alert
+// Triggers when any user is granted an admin role in Entra ID.
+// High-fidelity alert — should be reviewed within minutes.
+// Source: AuditLogs
+// ================================================================
+
+AuditLogs
+| where TimeGenerated > ago(24h)
+| where OperationName == "Add member to role"
+| where Result == "success"
+| extend
+    Actor         = tostring(InitiatedBy.user.userPrincipalName),
+    ActorIP       = tostring(InitiatedBy.user.ipAddress),
+    TargetUser    = tostring(TargetResources[0].userPrincipalName),
+    RoleAssigned  = tostring(TargetResources[1].displayName)
+| where RoleAssigned has_any (
+    "Global Administrator",
+    "Privileged Role Administrator",
+    "Security Administrator",
+    "User Administrator",
+    "Exchange Administrator",
+    "SharePoint Administrator"
+)
+| project
+    TimeGenerated,
+    Actor,
+    ActorIP,
+    TargetUser,
+    RoleAssigned,
+    CorrelationId
+| order by TimeGenerated desc
